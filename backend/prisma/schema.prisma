@@ -1,0 +1,385 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         Role
+  isActive     Boolean  @default(true)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  createdPurchaseOrders PurchaseOrder[] @relation("CreatedPurchaseOrders")
+  auditEvents           AuditEvent[]
+}
+
+model Warehouse {
+  id          String   @id @default(uuid())
+  name        String
+  code        String   @unique
+  address     String?
+  isActive    Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  inventoryLevels InventoryLevel[]
+  sourceTransfers TransferRequest[] @relation("SourceWarehouseTransfers")
+  destinationTransfers TransferRequest[] @relation("DestinationWarehouseTransfers")
+}
+
+model Vendor {
+  id          String   @id @default(uuid())
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+  address     String?
+  isActive    Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  purchaseOrders PurchaseOrder[]
+}
+
+model Product {
+  id             String   @id @default(uuid())
+  sku            String   @unique
+  name           String
+  description    String?
+  unitOfMeasure  String
+  reorderPoint   Int      @default(0)
+  reorderQuantity Int     @default(0)
+  isActive       Boolean  @default(true)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  inventoryLevels InventoryLevel[]
+  purchaseOrderLines PurchaseOrderLine[]
+  stockMovements StockMovement[]
+}
+
+model InventoryLevel {
+  id              String   @id @default(uuid())
+
+  productId       String
+  product         Product  @relation(fields: [productId], references: [id])
+
+  warehouseId     String
+  warehouse       Warehouse @relation(fields: [warehouseId], references: [id])
+
+  quantityOnHand  Int      @default(0)
+  quantityReserved Int     @default(0)
+
+  version         Int      @default(1)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([productId, warehouseId])
+  @@index([warehouseId])
+  @@index([productId])
+}
+
+model PurchaseOrder {
+  id             String   @id @default(uuid())
+  poNumber       String   @unique
+
+  vendorId       String
+  vendor         Vendor   @relation(fields: [vendorId], references: [id])
+
+  status         PurchaseOrderStatus @default(DRAFT)
+
+  createdById    String
+  createdBy      User     @relation("CreatedPurchaseOrders", fields: [createdById], references: [id])
+
+  expectedDate   DateTime?
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  receivedAt     DateTime?
+  cancelledAt    DateTime?
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  lines          PurchaseOrderLine[]
+  receipts       PurchaseReceipt[]
+}
+
+model PurchaseOrderLine {
+  id                String @id @default(uuid())
+
+  purchaseOrderId   String
+  purchaseOrder     PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  productId         String
+  product           Product @relation(fields: [productId], references: [id])
+
+  orderedQuantity   Int
+  receivedQuantity  Int @default(0)
+  unitCostCents     Int
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([purchaseOrderId])
+  @@index([productId])
+}
+
+model PurchaseReceipt {
+  id              String   @id @default(uuid())
+
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  warehouseId     String
+  receivedById    String
+
+  receivedAt      DateTime @default(now())
+
+  lines           PurchaseReceiptLine[]
+
+  createdAt       DateTime @default(now())
+}
+
+model PurchaseReceiptLine {
+  id                    String @id @default(uuid())
+
+  purchaseReceiptId      String
+  purchaseReceipt        PurchaseReceipt @relation(fields: [purchaseReceiptId], references: [id])
+
+  purchaseOrderLineId    String
+  quantityReceived       Int
+
+  createdAt              DateTime @default(now())
+
+  @@index([purchaseReceiptId])
+  @@index([purchaseOrderLineId])
+}
+
+model TransferRequest {
+  id                     String @id @default(uuid())
+  transferNumber          String @unique
+
+  sourceWarehouseId       String
+  sourceWarehouse         Warehouse @relation("SourceWarehouseTransfers", fields: [sourceWarehouseId], references: [id])
+
+  destinationWarehouseId  String
+  destinationWarehouse    Warehouse @relation("DestinationWarehouseTransfers", fields: [destinationWarehouseId], references: [id])
+
+  status                 TransferStatus @default(DRAFT)
+  requestedById           String
+
+  requestedAt             DateTime?
+  approvedAt              DateTime?
+  shippedAt               DateTime?
+  completedAt             DateTime?
+  cancelledAt             DateTime?
+
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  lines                   TransferRequestLine[]
+}
+
+model TransferRequestLine {
+  id                String @id @default(uuid())
+
+  transferRequestId String
+  transferRequest   TransferRequest @relation(fields: [transferRequestId], references: [id])
+
+  productId         String
+  quantity          Int
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([transferRequestId])
+  @@index([productId])
+}
+
+model StockAdjustment {
+  id             String @id @default(uuid())
+
+  productId      String
+  warehouseId    String
+  adjustedById   String
+
+  adjustmentType StockAdjustmentType
+  quantityChange Int
+  reason         String
+
+  createdAt      DateTime @default(now())
+
+  @@index([productId])
+  @@index([warehouseId])
+}
+
+model StockMovement {
+  id              String @id @default(uuid())
+
+  productId       String
+  product         Product @relation(fields: [productId], references: [id])
+
+  warehouseId     String
+
+  movementType    StockMovementType
+  quantityChange  Int
+  quantityAfter   Int
+
+  sourceType      String?
+  sourceId        String?
+
+  actorId         String?
+  reason          String?
+
+  createdAt       DateTime @default(now())
+
+  @@index([productId])
+  @@index([warehouseId])
+  @@index([sourceType, sourceId])
+}
+
+model CsvImportJob {
+  id              String @id @default(uuid())
+
+  importType       CsvImportType
+  status           CsvImportStatus @default(PENDING)
+  fileName         String
+  uploadedById     String
+
+  totalRows        Int @default(0)
+  successfulRows   Int @default(0)
+  failedRows       Int @default(0)
+  errorReportJson  Json?
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  completedAt      DateTime?
+}
+
+model LowStockAlert {
+  id              String @id @default(uuid())
+
+  productId       String
+  warehouseId     String
+
+  quantityOnHand  Int
+  reorderPoint    Int
+
+  status          LowStockAlertStatus @default(OPEN)
+
+  createdAt       DateTime @default(now())
+  resolvedAt      DateTime?
+
+  @@index([productId])
+  @@index([warehouseId])
+  @@index([status])
+}
+
+model AuditEvent {
+  id          String   @id @default(uuid())
+
+  actorId     String?
+  actor       User?    @relation(fields: [actorId], references: [id])
+
+  entityType  String
+  entityId    String
+  action      String
+  metadata    Json?
+
+  ipAddress   String?
+  userAgent   String?
+
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  userId      String
+  tokenHash   String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+}
+
+enum Role {
+  SYSTEM_ADMIN
+  INVENTORY_MANAGER
+  PURCHASING_MANAGER
+  WAREHOUSE_STAFF
+  FINANCE_VIEWER
+  READ_ONLY
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum TransferStatus {
+  DRAFT
+  REQUESTED
+  APPROVED
+  IN_TRANSIT
+  COMPLETED
+  CANCELLED
+}
+
+enum StockAdjustmentType {
+  INCREASE
+  DECREASE
+  CORRECTION
+  DAMAGE
+  LOSS
+  FOUND
+}
+
+enum StockMovementType {
+  PURCHASE_RECEIPT
+  TRANSFER_OUT
+  TRANSFER_IN
+  ADJUSTMENT_INCREASE
+  ADJUSTMENT_DECREASE
+  CSV_IMPORT
+}
+
+enum CsvImportType {
+  PRODUCTS
+  INVENTORY_LEVELS
+  VENDORS
+}
+
+enum CsvImportStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  COMPLETED_WITH_ERRORS
+}
+
+enum LowStockAlertStatus {
+  OPEN
+  RESOLVED
+}
